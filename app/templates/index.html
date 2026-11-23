@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="card">
+  <h2>台账总览</h2>
+  <div class="grid2">
+    <div>
+      <h3>品种（共 {{ varieties|length }} 个）</h3>
+      <table>
+        <tr><th>名称</th><th>计价单位</th></tr>
+        {% for v in varieties %}
+        <tr><td>{{ v.name }}</td><td>{{ v.unit }}</td></tr>
+        {% endfor %}
+      </table>
+      <h3>新增品种</h3>
+      <form method="post" action="{{ url_for('add_variety') }}">
+        <input name="name" placeholder="品种名称" required>
+        <input name="unit" placeholder="元/公斤" value="元/公斤">
+        <button type="submit">新增</button>
+      </form>
+    </div>
+    <div>
+      <h3>当前生效菜篮</h3>
+      {% if latest_basket %}
+      <p class="muted">菜篮 #{{ latest_basket.basket_id }}，
+        自 {{ latest_basket.effect_month }} 起生效 —— {{ latest_basket.note }}</p>
+      <table>
+        <tr><th>品种</th><th class="num">权重</th></tr>
+        {% for it in latest_basket.entries %}
+        <tr><td>{{ it.name }}</td><td class="num">{{ '%.4g'|format(it.weight) }}</td></tr>
+        {% endfor %}
+      </table>
+      {% else %}
+      <p class="muted">当前尚无生效菜篮，请先到「菜篮整篮换交」建档。</p>
+      {% endif %}
+      <h3>已有菜篮批次（{{ baskets|length }}）</h3>
+      <table>
+        <tr><th>生效月</th><th>说明</th></tr>
+        {% for b in baskets %}
+        <tr><td>{{ b.effect_month }}</td><td>{{ b.note }}</td></tr>
+        {% endfor %}
+      </table>
+      <h3>已有价格月份</h3>
+      <p>{% for m in months %}
+        <a class="btn gray" style="padding:3px 10px;margin:2px"
+           href="{{ url_for('prices_page', month=m) }}">{{ m }}</a>
+      {% else %}<span class="muted">暂无价格</span>{% endfor %}</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

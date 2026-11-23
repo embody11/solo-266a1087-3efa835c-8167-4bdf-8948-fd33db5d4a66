@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}月均价补录/订正{% endblock %}
+{% block body %}
+<div class="card">
+  <h2>月均价补录 / 订正</h2>
+  <form method="get" action="{{ url_for('prices_page') }}">
+    选择月份：<input type="month" name="month" value="{{ month }}">
+    <button type="submit">打开该月台账</button>
+    <span class="muted">也可直接输入 YYYY-MM。已有月份：
+      {% for m in all_months %}<a href="{{ url_for('prices_page', month=m) }}">{{ m }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
+    </span>
+  </form>
+
+  {% if month %}
+  <h3>{{ month }} 各品种月均价</h3>
+  <table>
+    <tr><th>品种</th><th>单位</th><th>当前价</th><th>新价格</th><th>更正说明</th><th></th></tr>
+    {% for v in varieties %}
+    {% set p = prices.get(v.id) %}
+    <tr>
+      <form method="post" action="{{ url_for('save_price') }}">
+        <input type="hidden" name="variety_id" value="{{ v.id }}">
+        <input type="hidden" name="month" value="{{ month }}">
+        <td>{{ v.name }}</td>
+        <td>{{ v.unit }}</td>
+        <td class="num">{% if p %}{{ p.price }}{% else %}<span class="stop">缺价</span>{% endif %}</td>
+        <td><input name="price" type="number" step="0.0001" min="0.0001" required
+                   value="{{ p.price if p else '' }}" style="width:120px"></td>
+        <td><input name="reason" placeholder='如：源单订正 / 补录' style="width:200px"></td>
+        <td><button type="submit">{{ '订正' if p else '补录' }}</button></td>
+      </form>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="muted">补录与订正全程留痕（旧值 → 新值），见下表；订正后在编算稿发布前需重算。</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>最近更正记录（30 条）</h2>
+  <table>
+    <tr><th>时间</th><th>品种</th><th>月份</th><th class="num">原价</th><th class="num">新价</th><th>说明</th></tr>
+    {% for r in revisions %}
+    <tr>
+      <td>{{ r.created_at }}</td><td>{{ r.variety_name }}</td><td>{{ r.month }}</td>
+      <td class="num">{{ r.old_price if r.old_price is not none else '—' }}</td>
+      <td class="num">{{ r.new_price }}</td><td>{{ r.reason }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="muted">暂无更正记录</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

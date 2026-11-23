@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}月报编报与发布{% endblock %}
+{% block body %}
+<div class="card">
+  <h2>选起止月开算</h2>
+  <form method="post" action="{{ url_for('calculate_report') }}">
+    起始月（首月指数记 100）：<input type="month" name="start_month" required>
+    截止月：<input type="month" name="end_month" required>
+    <button type="submit">开算 / 重算</button>
+  </form>
+  <p class="muted">
+    算稿期间仍可补价或换篮；重算会替换当前草稿，但不影响已发布月报。
+    开算时锁定价格表与菜篮表指纹，发布前若任一底表已变更，系统拒绝发布并要求重算。
+  </p>
+</div>
+
+{% if draft %}
+<div class="card">
+  <h2>当前草稿算稿 #{{ draft.id }}
+    （{{ draft.start_month }} 至 {{ draft.end_month }}）
+    <span class="pill draft">草稿</span>
+  </h2>
+  {% if cur_price_hash != draft.price_hash or cur_basket_hash != draft.basket_hash %}
+  <div class="stale-box">
+    底表在开算后已变更（价格表或菜篮表指纹不一致），发布将被拒绝，请点「开算 / 重算」更新算稿。
+  </div>
+  {% endif %}
+  {% if draft_payload.has_break %}
+  <div class="break-box">{{ draft_payload.break.message }}</div>
+  {% endif %}
+  <table>
+    <tr><th>月份</th><th>生效菜篮</th><th class="num">指数</th><th>说明</th></tr>
+    {% for m in draft_payload.months %}
+    <tr>
+      <td>{{ m.month }}</td>
+      <td>{% if m.basket %}#{{ m.basket.basket_id }}（{{ m.basket.effect_month }} 生效）{% else %}—{% endif %}</td>
+      <td class="num">
+        {% if m.index_value is not none %}<span class="index-val">{{ '%.2f'|format(m.index_value) }}</span>
+        {% else %}<span class="stop">停列</span>{% endif %}
+      </td>
+      <td>{{ m.note }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p style="margin-top:14px">
+    <a class="btn" href="{{ url_for('view_report', report_id=draft.id) }}">查看算稿明细</a>
+    <form class="inline" method="post" action="{{ url_for('publish_report', report_id=draft.id) }}">
+      <button type="submit">发布月报</button>
+    </form>
+    <form class="inline" method="post" action="{{ url_for('discard_draft', report_id=draft.id) }}"
+          onsubmit="return confirm('确认丢弃该草稿？已保存的更正与已发布月报不受影响。')">
+      <button type="submit" class="red">丢弃草稿</button>
+    </form>
+  </p>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>全部月报（含换发历史版本）</h2>
+  <table>
+    <tr><th>编号</th><th>区间</th><th>状态</th><th class="num">版本</th><th>发布时间</th><th>备注</th><th></th></tr>
+    {% for r in reports %}
+    <tr>
+      <td>#{{ r.id }}</td>
+      <td>{{ r.start_month }} ~ {{ r.end_month }}</td>
+      <td><span class="pill {{ r.status }}">
+        {{ {'draft':'草稿','published':'已发布','superseded':'已换发'}[r.status] }}</span></td>
+      <td class="num">V{{ r.version_no }}</td>
+      <td>{{ r.published_at or '—' }}</td>
+      <td>{% if r.error_note %}<span class="stop">{{ r.error_note }}</span>{% else %}—{% endif %}</td>
+      <td><a class="btn gray" style="padding:3px 10px"
+            href="{{ url_for('view_report', report_id=r.id) }}">查看</a></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">暂无月报</td></tr>
+    {% endfor %}
+  </table>
+  <p class="muted">发布失败或被拒绝时，旧月报与已保存的更正始终可查；同区间重新发布会整份换发，旧版标记「已换发」并保留。</p>
+</div>
+{% endblock %}

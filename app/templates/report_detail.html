@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}月报 #{{ r.id }}{% endblock %}
+{% block body %}
+<div class="card">
+  <h2>
+    月报 #{{ r.id }} ｜ {{ r.start_month }} 至 {{ r.end_month }}
+    <span class="pill {{ r.status }}">
+      {{ {'draft':'草稿','published':'已发布','superseded':'已换发（整份换发留档）'}[r.status] }}
+    </span>
+    版本 V{{ r.version_no }}
+  </h2>
+  <p class="muted">
+    建档时间 {{ r.created_at }} ｜ 发布时间 {{ r.published_at or '—' }}
+    {% if r.replaces_id %}｜ 换发自 <a href="{{ url_for('view_report', report_id=r.replaces_id) }}">#{{ r.replaces_id }}</a>{% endif %}
+  </p>
+
+  {% if r.status == 'draft' and stale %}
+  <div class="stale-box">
+    <strong>发布拦截：</strong>价格表或菜篮表在开算后已变更，本算稿与底表不一致。
+    请回到月报页重新计算后再发布；已保存的更正和已发布的旧月报均仍可查。
+  </div>
+  {% endif %}
+  {% if r.error_note %}
+  <div class="{% if stale %}stale-box{% else %}break-box{% endif %}">{{ r.error_note }}</div>
+  {% endif %}
+  {% if payload.has_break %}
+  <div class="break-box">
+    <strong>指数断点：</strong>{{ payload.break.message }}
+  </div>
+  {% endif %}
+
+  {% for m in payload.months %}
+  <h3>{{ m.month }}
+    {% if m.basket %}<span class="muted">｜ 采用菜篮 #{{ m.basket.basket_id }}（{{ m.basket.effect_month }} 生效，{{ m.basket.note }}）</span>{% endif %}
+  </h3>
+  <table>
+    <tr><th>指标</th><th class="num">数值</th></tr>
+    <tr><td>月指数</td>
+      <td class="num">
+        {% if m.index_value is not none %}<span class="index-val">{{ '%.2f'|format(m.index_value) }}</span>
+        {% else %}<span class="stop">停列</span>{% endif %}
+      </td></tr>
+    <tr><td>计算说明</td><td>{{ m.note }}</td></tr>
+  </table>
+  {% if m.ratios %}
+  <table style="margin-top:6px">
+    <tr><th>品种</th><th class="num">归一化权重</th><th class="num">上月价</th>
+        <th class="num">本月价</th><th class="num">环比价比</th></tr>
+    {% for d in m.ratios %}
+    <tr>
+      <td>{{ d.variety }}</td>
+      <td class="num">{{ '%.4f'|format(d.weight_share) }}</td>
+      <td class="num">{{ d.prev_price }}</td>
+      <td class="num">{{ d.cur_price }}</td>
+      <td class="num">{{ '%.6f'|format(d.ratio) }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  {% endfor %}
+
+  <p style="margin-top:16px">
+    <a class="btn gray" href="{{ url_for('reports_page') }}">返回月报列表</a>
+    {% if r.status == 'draft' %}
+    <form class="inline" method="post" action="{{ url_for('publish_report', report_id=r.id) }}">
+      <button type="submit">发布月报（同区间已发布件将整份换发）</button>
+    </form>
+    {% endif %}
+  </p>
+</div>
+{% endblock %}

@@ -1,0 +1,16 @@
+services:
+  market-index:
+    build: .
+    image: market-index:latest
+    container_name: market-index
+    ports:
+      - "8000:8000"
+    environment:
+      MARKET_DB: /data/market.db
+      FLASK_SECRET_KEY: change-me-in-production
+    volumes:
+      - market-data:/data
+    restart: unless-stopped
+
+volumes:
+  market-data:

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}菜篮整篮换交{% endblock %}
+{% block body %}
+<div class="card">
+  <h2>按生效月整篮换交菜篮</h2>
+  <p class="muted">
+    菜篮按「整篮」建档：一次换交即登记一份完整的品种与权重清单，自生效月起，
+    计算时自动取<strong>当月已生效的最新一篮</strong>。历史菜篮保留不覆盖，可追溯每次换交。
+  </p>
+  <form method="post" action="{{ url_for('save_basket') }}">
+    <p>
+      生效月：<input type="month" name="effect_month" required>
+      换交说明：<input name="note" placeholder="如：春季换篮，增加菠菜" style="width:260px">
+    </p>
+    <table>
+      <tr><th>纳入</th><th>品种</th><th>单位</th><th class="num">权重（正数，自动归一化）</th></tr>
+      {% for v in varieties %}
+      <tr>
+        <td><input type="checkbox" name="variety_id" value="{{ v.id }}" checked></td>
+        <td>{{ v.name }}</td><td>{{ v.unit }}</td>
+        <td class="num"><input name="weight_{{ v.id }}" type="number" step="0.0001" min="0.0001" value="1" style="width:120px"></td>
+      </tr>
+      {% endfor %}
+    </table>
+    <p><button type="submit">整篮换交建档</button></p>
+  </form>
+</div>
+
+<div class="card">
+  <h2>历史菜篮批次</h2>
+  {% for b in baskets %}
+  <h3>菜篮 #{{ b.id }} · 生效月 {{ b.effect_month }} —— {{ b.note }}</h3>
+  <table>
+    <tr><th>品种</th><th>单位</th><th class="num">权重</th></tr>
+    {% for it in detail[b.id] %}
+    <tr><td>{{ it.name }}</td><td>{{ it.unit }}</td>
+        <td class="num">{{ '%.4g'|format(it.weight) }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">暂无菜篮</p>
+  {% endfor %}
+</div>
+{% endblock %}

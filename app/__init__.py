@@ -6,21 +6,23 @@ from datetime import date
 from flask import (Flask, abort, flash, redirect, render_template, request,
                    url_for)
 
-from . import engine
+from . import cache, engine
 from .db import close_db, get_db, init_db
 
 MONTH_REQ = "YYYY-MM 格式（如 2026-04）"
 
 
 def create_db_if_needed():
-    if not os.path.exists(os.environ.get("MARKET_DB", "market.db")):
-        init_db(seed=True)
+    # 每次启动都跑一遍建表/补列（全部幂等），老库也能平滑升级；
+    # 已有数据时不会重复播种。
+    init_db(seed=True)
 
 
 def create_app():
     app = Flask(__name__)
     app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-secret-key")
     app.teardown_appcontext(close_db)
+    app.jinja_env.filters["fromjson"] = json.loads
 
     with app.app_context():
         create_db_if_needed()
@@ -114,6 +116,9 @@ def create_app():
                ON CONFLICT(variety_id, month)
                DO UPDATE SET price = excluded.price""",
             (variety_id, month, price))
+        # 该价格同时被本月（作为本月价）和下月（作为上月价）的环比明细使用，
+        # 只失效真正用到这笔价格的月份明细。
+        purged = cache.invalidate_price(db, variety_id, month)
         db.execute(
             """INSERT INTO price_revision
                (variety_id, month, old_price, new_price, reason)
@@ -123,7 +128,9 @@ def create_app():
         db.commit()
         action = "补录" if old_price is None else \
             f"订正（{old_price} → {price}）"
-        flash(f"{var['name']} {month} 月均价{action}已保存；"
+        reuse_note = f"已失效 {purged} 个月份的环比明细" if purged else \
+            "没有已算环比明细用到这笔价格"
+        flash(f"{var['name']} {month} 月均价{action}已保存；{reuse_note}；"
               "如有在编算稿，发布前需重算", "ok")
         return redirect(url_for("prices_page", month=month))
 
@@ -196,6 +203,8 @@ def create_app():
         return render_template(
             "reports.html", reports=reports, draft=draft,
             draft_payload=draft_payload,
+            reused_months=json.loads(draft["reused_months"]) if draft else [],
+            fresh_months=json.loads(draft["fresh_months"]) if draft else [],
             cur_price_hash=cur_price_hash,
             cur_basket_hash=cur_basket_hash)
 
@@ -210,27 +219,51 @@ def create_app():
             flash(str(exc), "error")
             return redirect(url_for("reports_page"))
 
-        payload = engine.compute_index(db, start_month, end_month)
-        price_hash, basket_hash = engine.table_hashes(db)
+        snapshot = engine.read_snapshot_consistent(db)
+        try:
+            payload = cache.compute(db, start_month, end_month, snapshot=snapshot)
+            price_hash, basket_hash = engine.hashes_from_snapshot(*snapshot)
+        except Exception as exc:  # 开算失败：不动旧草稿，保留已保存的底表
+            db.rollback()
+            app.logger.exception("开算失败：%s 至 %s", start_month, end_month)
+            flash(f"开算失败：{exc}。原有草稿与已保存的补价/换篮均保留，"
+                  "可稍后重试。", "error")
+            return redirect(url_for("reports_page"))
 
-        old_draft = db.execute(
-            "SELECT id FROM report WHERE status = 'draft'").fetchone()
-        if old_draft:
-            # 重算：旧算稿作废（未发布，不影响已发布月报）
-            db.execute("DELETE FROM report WHERE id = ?", (old_draft["id"],))
-        db.execute(
-            """INSERT INTO report(start_month, end_month, status, payload_json,
-                                  price_hash, basket_hash, error_note)
-               VALUES (?,?, 'draft', ?, ?, ?, ?)""",
-            (start_month, end_month, json.dumps(payload, ensure_ascii=False),
-             price_hash, basket_hash,
-             payload["break"]["message"] if payload["has_break"] else ""))
-        db.commit()
+        try:
+            old_draft = db.execute(
+                "SELECT id FROM report WHERE status = 'draft'").fetchone()
+            # 删除旧草稿与写入新草稿在同一事务里：任一步失败都回滚，
+            # 原草稿原样保留。
+            if old_draft:
+                # 重算：旧算稿作废（未发布，不影响已发布月报）
+                db.execute("DELETE FROM report WHERE id = ?", (old_draft["id"],))
+            db.execute(
+                """INSERT INTO report(start_month, end_month, status, payload_json,
+                                      price_hash, basket_hash,
+                                      reused_months, fresh_months, error_note)
+                   VALUES (?,?, 'draft', ?, ?, ?, ?, ?, ?)""",
+                (start_month, end_month, json.dumps(payload, ensure_ascii=False),
+                 price_hash, basket_hash,
+                 json.dumps(payload["reused_months"], ensure_ascii=False),
+                 json.dumps(payload["fresh_months"], ensure_ascii=False),
+                 payload["break"]["message"] if payload["has_break"] else ""))
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            app.logger.exception("保存算稿失败：%s 至 %s", start_month, end_month)
+            flash(f"开算结果保存失败：{exc}。原有草稿与已保存的补价/换篮均保留。",
+                  "error")
+            return redirect(url_for("reports_page"))
+        reuse_note = ""
+        if payload["reused_months"]:
+            reuse_note = (f"复用 {len(payload['reused_months'])} 个月份的环比明细"
+                          f"（{'、'.join(payload['reused_months'])}）；")
         if payload["has_break"]:
-            flash("算稿已生成，但存在断点：" + payload["break"]["message"]
-                  + "。补价后可重新计算", "info")
+            flash(f"算稿已生成，{reuse_note}但存在断点："
+                  + payload["break"]["message"] + "。补价后可重新计算", "info")
         else:
-            flash("算稿已生成，可核对后发布", "ok")
+            flash(f"算稿已生成，{reuse_note}可核对后发布", "ok")
         return redirect(url_for("reports_page"))
 
     @app.route("/reports/<int:report_id>")
@@ -246,7 +279,9 @@ def create_app():
                  (cur_price_hash != report["price_hash"]
                   or cur_basket_hash != report["basket_hash"]))
         return render_template("report_detail.html", r=report, payload=payload,
-                               stale=stale)
+                               stale=stale,
+                               reused_months=json.loads(report["reused_months"]),
+                               fresh_months=json.loads(report["fresh_months"]))
 
     @app.route("/reports/<int:report_id>/publish", methods=["POST"])
     def publish_report(report_id):

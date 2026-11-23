@@ -2,15 +2,22 @@ services:
   market-index:
     build: .
     image: market-index:latest
-    container_name: market-index
     ports:
       - "8000:8000"
     environment:
       MARKET_DB: /data/market.db
-      FLASK_SECRET_KEY: change-me-in-production
+      FLASK_SECRET_KEY: ${FLASK_SECRET_KEY:-change-me-in-production}
+      # 多 worker 共用库：环比明细缓存落库，跨进程复用
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
     volumes:
       - market-data:/data
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/reports', timeout=5).status==200 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
 
 volumes:
   market-data:

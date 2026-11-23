@@ -10,6 +10,9 @@
   </form>
   <p class="muted">
     算稿期间仍可补价或换篮；重算会替换当前草稿，但不影响已发布月报。
+    同一月份的菜篮及篮内品种的本月价、上月价与已有环比明细一致时，
+    将直接复用该月明细、不再逐品种求价比；换编报区间或算稿落到另一服务
+    进程也能复用。复用明细的月份仍按本稿上月指数递推。
     开算时锁定价格表与菜篮表指纹，发布前若任一底表已变更，系统拒绝发布并要求重算。
   </p>
 </div>
@@ -20,6 +23,12 @@
     （{{ draft.start_month }} 至 {{ draft.end_month }}）
     <span class="pill draft">草稿</span>
   </h2>
+  <p class="muted">
+    环比月份：复用 {{ reused_months|length }} 个
+    {% if reused_months %}（{{ reused_months|join('、') }}）{% endif %}；
+    新算 {{ fresh_months|length }} 个
+    {% if fresh_months %}（{{ fresh_months|join('、') }}）{% endif %}。
+  </p>
   {% if cur_price_hash != draft.price_hash or cur_basket_hash != draft.basket_hash %}
   <div class="stale-box">
     底表在开算后已变更（价格表或菜篮表指纹不一致），发布将被拒绝，请点「开算 / 重算」更新算稿。
@@ -29,7 +38,7 @@
   <div class="break-box">{{ draft_payload.break.message }}</div>
   {% endif %}
   <table>
-    <tr><th>月份</th><th>生效菜篮</th><th class="num">指数</th><th>说明</th></tr>
+    <tr><th>月份</th><th>生效菜篮</th><th class="num">指数</th><th>环比明细</th><th>说明</th></tr>
     {% for m in draft_payload.months %}
     <tr>
       <td>{{ m.month }}</td>
@@ -38,6 +47,9 @@
         {% if m.index_value is not none %}<span class="index-val">{{ '%.2f'|format(m.index_value) }}</span>
         {% else %}<span class="stop">停列</span>{% endif %}
       </td>
+      <td>{% if m.month in reused_months %}<span class="pill reused">复用</span>
+          {% elif m.month in fresh_months %}<span class="pill fresh">新算</span>
+          {% endif %}</td>
       <td>{{ m.note }}</td>
     </tr>
     {% endfor %}
@@ -58,7 +70,7 @@
 <div class="card">
   <h2>全部月报（含换发历史版本）</h2>
   <table>
-    <tr><th>编号</th><th>区间</th><th>状态</th><th class="num">版本</th><th>发布时间</th><th>备注</th><th></th></tr>
+    <tr><th>编号</th><th>区间</th><th>状态</th><th class="num">版本</th><th>发布时间</th><th>环比复用</th><th>备注</th><th></th></tr>
     {% for r in reports %}
     <tr>
       <td>#{{ r.id }}</td>
@@ -67,12 +79,15 @@
         {{ {'draft':'草稿','published':'已发布','superseded':'已换发'}[r.status] }}</span></td>
       <td class="num">V{{ r.version_no }}</td>
       <td>{{ r.published_at or '—' }}</td>
+      <td>{% if r.reused_months and r.reused_months != '[]' %}
+            {% set rm = r.reused_months|fromjson %}
+            复用 {{ rm|length }} 月（{{ rm|join('、') }}）{% else %}—{% endif %}</td>
       <td>{% if r.error_note %}<span class="stop">{{ r.error_note }}</span>{% else %}—{% endif %}</td>
       <td><a class="btn gray" style="padding:3px 10px"
             href="{{ url_for('view_report', report_id=r.id) }}">查看</a></td>
     </tr>
     {% else %}
-    <tr><td colspan="7" class="muted">暂无月报</td></tr>
+    <tr><td colspan="8" class="muted">暂无月报</td></tr>
     {% endfor %}
   </table>
   <p class="muted">发布失败或被拒绝时，旧月报与已保存的更正始终可查；同区间重新发布会整份换发，旧版标记「已换发」并保留。</p>

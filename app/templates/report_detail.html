@@ -13,6 +13,13 @@
     建档时间 {{ r.created_at }} ｜ 发布时间 {{ r.published_at or '—' }}
     {% if r.replaces_id %}｜ 换发自 <a href="{{ url_for('view_report', report_id=r.replaces_id) }}">#{{ r.replaces_id }}</a>{% endif %}
   </p>
+  <p class="muted">
+    环比月份：复用 {{ reused_months|length }} 个
+    {% if reused_months %}（{{ reused_months|join('、') }}）{% endif %}；
+    新算 {{ fresh_months|length }} 个
+    {% if fresh_months %}（{{ fresh_months|join('、') }}）{% endif %}。
+    复用只针对各月环比明细；指数仍按本稿首月定基与上月指数逐月递推。
+  </p>
 
   {% if r.status == 'draft' and stale %}
   <div class="stale-box">
@@ -31,6 +38,8 @@
 
   {% for m in payload.months %}
   <h3>{{ m.month }}
+    {% if m.month in reused_months %}<span class="pill reused">复用环比明细</span>
+    {% elif m.month in fresh_months %}<span class="pill fresh">新算环比</span>{% endif %}
     {% if m.basket %}<span class="muted">｜ 采用菜篮 #{{ m.basket.basket_id }}（{{ m.basket.effect_month }} 生效，{{ m.basket.note }}）</span>{% endif %}
   </h3>
   <table>
@@ -40,6 +49,10 @@
         {% if m.index_value is not none %}<span class="index-val">{{ '%.2f'|format(m.index_value) }}</span>
         {% else %}<span class="stop">停列</span>{% endif %}
       </td></tr>
+    <tr><td>环比明细</td>
+      <td>{% if m.month in reused_months %}复用已有明细（未逐品种求价比）
+          {% elif m.month in fresh_months %}本月新算
+          {% else %}—{% endif %}</td></tr>
     <tr><td>计算说明</td><td>{{ m.note }}</td></tr>
   </table>
   {% if m.ratios %}
